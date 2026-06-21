@@ -1,0 +1,1786 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PCView - 3D Point Cloud Editor</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #0a0e17; color: #e0e6ed; overflow: hidden; height: 100vh; }
+
+#app { display: flex; height: 100vh; }
+
+#sidebar {
+  width: 320px; min-width: 320px; background: #111827; border-right: 1px solid #1e293b;
+  display: flex; flex-direction: column; overflow-y: auto; z-index: 10;
+}
+#sidebar::-webkit-scrollbar { width: 4px; }
+#sidebar::-webkit-scrollbar-thumb { background: #334155; border-radius: 2px; }
+
+.sidebar-header {
+  padding: 20px; border-bottom: 1px solid #1e293b;
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+}
+.sidebar-header h1 {
+  font-size: 22px; font-weight: 700; letter-spacing: 1px;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.sidebar-header p { font-size: 12px; color: #64748b; margin-top: 4px; }
+
+.panel { padding: 16px; border-bottom: 1px solid #1e293b; }
+.panel-title {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1.5px;
+  color: #64748b; margin-bottom: 12px;
+}
+
+.upload-zone {
+  border: 2px dashed #334155; border-radius: 12px; padding: 28px 16px;
+  text-align: center; cursor: pointer; transition: all 0.3s;
+  background: rgba(30, 41, 59, 0.3);
+}
+.upload-zone:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.05); }
+.upload-zone.dragover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.1); transform: scale(1.02); }
+.upload-zone svg { width: 40px; height: 40px; margin-bottom: 8px; color: #475569; }
+.upload-zone .label { font-size: 13px; color: #94a3b8; }
+.upload-zone .sublabel { font-size: 11px; color: #475569; margin-top: 4px; }
+
+.progress-bar {
+  margin-top: 12px; background: #1e293b; border-radius: 6px; overflow: hidden; display: none;
+}
+.progress-bar.active { display: block; }
+.progress-fill {
+  height: 6px; background: linear-gradient(90deg, #38bdf8, #818cf8);
+  border-radius: 6px; transition: width 0.3s; width: 0%;
+}
+.progress-text { font-size: 11px; color: #64748b; margin-top: 6px; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: 8px; border: 1px solid #334155;
+  background: #1e293b; color: #e0e6ed; font-size: 12px; cursor: pointer;
+  transition: all 0.2s; font-family: inherit;
+}
+.btn:hover { border-color: #38bdf8; background: #1e3a5f; }
+.btn.active { border-color: #38bdf8; background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
+.btn.primary { background: linear-gradient(135deg, #2563eb, #7c3aed); border: none; color: #fff; }
+.btn.primary:hover { opacity: 0.9; }
+.btn.danger { border-color: #dc2626; color: #ef4444; }
+.btn.danger:hover { background: rgba(220, 38, 38, 0.15); }
+.btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
+
+select, input[type="number"] {
+  background: #1e293b; border: 1px solid #334155; border-radius: 6px;
+  color: #e0e6ed; padding: 6px 10px; font-size: 12px; font-family: inherit;
+  width: 100%; outline: none;
+}
+select:focus, input[type="number"]:focus { border-color: #38bdf8; }
+label { font-size: 12px; color: #94a3b8; display: block; margin-bottom: 4px; }
+
+.color-presets { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.color-preset {
+  width: 32px; height: 16px; border-radius: 4px; cursor: pointer;
+  border: 2px solid transparent; transition: all 0.2s;
+}
+.color-preset:hover { transform: scale(1.1); }
+.color-preset.active { border-color: #fff; box-shadow: 0 0 8px rgba(255,255,255,0.3); }
+
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-item {
+  background: #0f172a; border-radius: 8px; padding: 10px;
+  border: 1px solid #1e293b;
+}
+.stat-item .stat-label { font-size: 10px; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; }
+.stat-item .stat-value { font-size: 16px; font-weight: 600; color: #38bdf8; margin-top: 2px; }
+
+#viewport { flex: 1; position: relative; background: #0a0e17; }
+#viewport canvas { width: 100%; height: 100%; display: block; }
+
+.viewport-info {
+  position: absolute; bottom: 16px; left: 16px; display: flex; gap: 12px;
+  pointer-events: none;
+}
+.viewport-badge {
+  background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px);
+  border: 1px solid #1e293b; border-radius: 6px; padding: 6px 10px;
+  font-size: 11px; color: #94a3b8;
+}
+
+.clipping-overlay {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 5;
+}
+.clipping-overlay.active { pointer-events: auto; cursor: crosshair; }
+
+.empty-state {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  text-align: center; pointer-events: none; z-index: 2;
+}
+.empty-state svg { width: 80px; height: 80px; color: #1e293b; margin-bottom: 16px; }
+.empty-state h2 { font-size: 18px; color: #334155; font-weight: 500; }
+.empty-state p { font-size: 13px; color: #1e293b; margin-top: 6px; }
+
+.toast-container { position: fixed; top: 20px; right: 20px; z-index: 100; }
+.toast {
+  background: #1e293b; border: 1px solid #334155; border-radius: 8px;
+  padding: 12px 20px; margin-bottom: 8px; font-size: 13px;
+  animation: slideIn 0.3s ease; min-width: 200px;
+}
+.toast.success { border-color: #22c55e; color: #4ade80; }
+.toast.error { border-color: #ef4444; color: #f87171; }
+.toast.info { border-color: #38bdf8; color: #7dd3fc; }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div class="sidebar-header">
+      <h1>PCView</h1>
+      <p>3D Point Cloud Editor</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Upload</div>
+      <div class="upload-zone" id="uploadZone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+        </svg>
+        <div class="label">Drop PCD / PLY file here</div>
+        <div class="sublabel">or click to browse (max 2GB)</div>
+      </div>
+      <input type="file" id="fileInput" accept=".pcd,.ply" style="display:none">
+      <div class="progress-bar" id="progressBar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-text" id="progressText"></div>
+    </div>
+
+    <div class="panel" id="statsPanel" style="display:none">
+      <div class="panel-title">Statistics</div>
+      <div class="stat-grid">
+        <div class="stat-item"><div class="stat-label">Points</div><div class="stat-value" id="statPoints">0</div></div>
+        <div class="stat-item"><div class="stat-label">Format</div><div class="stat-value" id="statFormat">-</div></div>
+        <div class="stat-item"><div class="stat-label">Shown</div><div class="stat-value" id="statShown">0</div></div>
+        <div class="stat-item"><div class="stat-label">Clipped</div><div class="stat-value" id="statClipped">0</div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="colorPanel" style="display:none">
+      <div class="panel-title">Pseudo Color</div>
+      <label>Color By</label>
+      <select id="colorMode">
+        <option value="elevation">Elevation (Z)</option>
+        <option value="intensity">Intensity</option>
+        <option value="none">Original (White)</option>
+      </select>
+
+      <div style="margin-top:12px">
+        <label>Color Map</label>
+        <div class="color-presets" id="colorPresets"></div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Point Size</label>
+        <input type="number" id="pointSize" value="2" min="0.5" max="10" step="0.5">
+      </div>
+    </div>
+
+    <div class="panel" id="clipPanel" style="display:none">
+      <div class="panel-title">Clipping</div>
+      <div class="btn-group">
+        <button class="btn" id="btnClipCircle" title="Circle clip">⭕ Circle</button>
+        <button class="btn" id="btnClipRect" title="Rectangle clip">⬜ Rect</button>
+        <button class="btn danger" id="btnClipReset" title="Reset all clips">↺ Reset</button>
+      </div>
+      <div style="margin-top:10px">
+        <label>Clip Mode</label>
+        <select id="clipAction">
+          <option value="remove">Remove Inside</option>
+          <option value="keep">Keep Inside</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="panel" id="collabPanel" style="display:none">
+      <div class="panel-title">Collaboration</div>
+      <label>Your Name</label>
+      <input type="text" id="username" value="User" maxlength="20">
+      <div style="margin-top:10px">
+        <label>Online Users (<span id="userCount">0</span>)</label>
+        <div id="userList" style="max-height:100px;overflow-y:auto;font-size:12px;color:#94a3b8">
+        </div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:#64748b">
+        <span id="connStatus">● Disconnected</span>
+      </div>
+    </div>
+
+    <div class="panel" id="annotPanel" style="display:none">
+      <div class="panel-title">Annotation Tools</div>
+      <div class="btn-group">
+        <button class="btn" id="btnAnnCircle">⭕ Circle</button>
+        <button class="btn" id="btnAnnRect">⬜ Rect</button>
+        <button class="btn" id="btnAnnLabel">🏷 Label</button>
+      </div>
+      <div style="margin-top:10px">
+        <label>Color</label>
+        <div class="color-presets" id="annColors">
+          <div class="color-preset" data-color="#ef4444" style="background:#ef4444;width:24px;height:24px"></div>
+          <div class="color-preset" data-color="#f59e0b" style="background:#f59e0b;width:24px;height:24px"></div>
+          <div class="color-preset active" data-color="#22c55e" style="background:#22c55e;width:24px;height:24px"></div>
+          <div class="color-preset" data-color="#3b82f6" style="background:#3b82f6;width:24px;height:24px"></div>
+          <div class="color-preset" data-color="#a855f7" style="background:#a855f7;width:24px;height:24px"></div>
+          <div class="color-preset" data-color="#ec4899" style="background:#ec4899;width:24px;height:24px"></div>
+        </div>
+      </div>
+      <div style="margin-top:10px">
+        <button class="btn danger" id="btnAnnClear" style="width:100%;justify-content:center">
+          🗑 Clear All Annotations
+        </button>
+      </div>
+    </div>
+
+    <div class="panel" id="measurePanel" style="display:none">
+      <div class="panel-title">Measurement</div>
+      <button class="btn" id="btnCalcVolume" style="width:100%;justify-content:center">
+        📐 Calculate Volume & Surface
+      </button>
+      <div style="margin-top:10px;font-size:11px;color:#64748b">
+        Uses convex hull on downsampled point cloud
+      </div>
+      <div class="stat-grid" style="margin-top:10px;display:none" id="measureResults">
+        <div class="stat-item"><div class="stat-label">Volume</div><div class="stat-value" id="statVolume">-</div></div>
+        <div class="stat-item"><div class="stat-label">Surface</div><div class="stat-value" id="statSurface">-</div></div>
+        <div class="stat-item"><div class="stat-label">Samples</div><div class="stat-value" id="statSamples">-</div></div>
+        <div class="stat-item"><div class="stat-label">Hull Verts</div><div class="stat-value" id="statHullVerts">-</div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="thumbPanel" style="display:none">
+      <div class="panel-title">Snapshots</div>
+      <button class="btn primary" id="btnSnapshot" style="width:100%;justify-content:center">
+        📷 Save Snapshot
+      </button>
+      <div style="margin-top:8px">
+        <label>Note (optional)</label>
+        <input type="text" id="snapshotNote" placeholder="e.g. initial state">
+      </div>
+      <div id="thumbList" style="margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:200px;overflow-y:auto">
+      </div>
+    </div>
+
+    <div class="panel" id="exportPanel" style="display:none">
+      <div class="panel-title">Export</div>
+      <label>Format</label>
+      <select id="exportFormat">
+        <option value="ply">PLY</option>
+        <option value="pcd">PCD</option>
+      </select>
+      <button class="btn primary" id="btnDownload" style="margin-top:12px;width:100%;justify-content:center">
+        ⬇ Download Point Cloud
+      </button>
+    </div>
+  </div>
+
+  <div id="viewport">
+    <div class="empty-state" id="emptyState">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="0.8">
+        <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/><circle cx="6" cy="8" r="0.8"/>
+        <circle cx="18" cy="7" r="0.8"/><circle cx="8" cy="16" r="0.8"/><circle cx="17" cy="15" r="0.8"/>
+        <circle cx="5" cy="13" r="0.8"/><circle cx="19" cy="11" r="0.8"/><circle cx="10" cy="5" r="0.8"/>
+      </svg>
+      <h2>No Point Cloud Loaded</h2>
+      <p>Upload a PCD or PLY file to get started</p>
+    </div>
+    <div class="viewport-info">
+      <div class="viewport-badge" id="fpsCounter">FPS: --</div>
+      <div class="viewport-badge" id="renderInfo">--</div>
+    </div>
+    <div class="clipping-overlay" id="clippingOverlay"></div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<script src="/three.min.js"></script>
+<script src="/OrbitControls.js"></script>
+
+<script>
+const COLORMAPS = {
+  rainbow: {
+    name: 'Rainbow', colors: ['#0000ff','#00ffff','#00ff00','#ffff00','#ff0000'],
+    stops: [0, 0.25, 0.5, 0.75, 1.0]
+  },
+  jet: {
+    name: 'Jet', colors: ['#00008b','#0000ff','#00bfff','#00ff00','#ffff00','#ff8c00','#ff0000','#8b0000'],
+    stops: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
+  },
+  thermal: {
+    name: 'Thermal', colors: ['#000033','#330066','#660099','#cc3300','#ff6600','#ffcc00','#ffffff'],
+    stops: [0, 0.15, 0.3, 0.5, 0.65, 0.85, 1.0]
+  },
+  viridis: {
+    name: 'Viridis', colors: ['#440154','#3b528b','#21918c','#5ec962','#fde725'],
+    stops: [0, 0.25, 0.5, 0.75, 1.0]
+  },
+  plasma: {
+    name: 'Plasma', colors: ['#0d0887','#7e03a8','#cc4778','#f89540','#f0f921'],
+    stops: [0, 0.25, 0.5, 0.75, 1.0]
+  },
+  cool: {
+    name: 'Cool', colors: ['#00ffff','#0000ff'],
+    stops: [0, 1.0]
+  },
+  hot: {
+    name: 'Hot', colors: ['#000000','#ff0000','#ffff00','#ffffff'],
+    stops: [0, 0.33, 0.66, 1.0]
+  },
+  terrain: {
+    name: 'Terrain', colors: ['#006400','#228b22','#90ee90','#ffff00','#8b4513','#ffffff'],
+    stops: [0, 0.2, 0.35, 0.5, 0.75, 1.0]
+  }
+};
+
+let currentColormap = 'rainbow';
+let scene, camera, renderer, controls, pointCloud;
+let canvas;
+let allPointsData = null;
+let totalPointsCount = 0;
+let loadedPointsCount = 0;
+let zMin = Infinity, zMax = -Infinity, iMin = Infinity, iMax = -Infinity;
+let visibleIndices = null;
+let clippingMode = null;
+let currentClipShape = null;
+let isDrawing = false;
+let drawStart = null;
+let hasPointCloud = false;
+let currentFile = null;
+let pointCloudCenter = new THREE.Vector3();
+
+const viewport = document.getElementById('viewport');
+const uploadZone = document.getElementById('uploadZone');
+const fileInput = document.getElementById('fileInput');
+const progressBar = document.getElementById('progressBar');
+const progressFill = document.getElementById('progressFill');
+const progressText = document.getElementById('progressText');
+
+let b64ToBinBuf = null;
+let b64ToBinView = null;
+
+function init() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0e17);
+
+  camera = new THREE.PerspectiveCamera(60, viewport.clientWidth / viewport.clientHeight, 0.01, 10000);
+  camera.position.set(5, 5, 5);
+
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  viewport.appendChild(renderer.domElement);
+  canvas = renderer.domElement;
+
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.rotateSpeed = 1.0;
+  controls.zoomSpeed = 1.2;
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  scene.add(new THREE.DirectionalLight(0xffffff, 0.4));
+
+  const grid = new THREE.GridHelper(100, 100, 0x1e293b, 0x111827);
+  grid.material.opacity = 0.4;
+  grid.material.transparent = true;
+  scene.add(grid);
+
+  const axes = new THREE.AxesHelper(2);
+  scene.add(axes);
+
+  window.addEventListener('resize', onResize);
+  setupUpload();
+  setupColorPresets();
+  setupClipping();
+  setupExport();
+  initAnnotations();
+  setupCollaboration();
+  setupMeasurement();
+  setupThumbnails();
+  animate();
+}
+
+function onResize() {
+  camera.aspect = viewport.clientWidth / viewport.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+}
+
+let frameCount = 0, lastTime = performance.now();
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+
+  frameCount++;
+  const now = performance.now();
+  if (now - lastTime >= 1000) {
+    document.getElementById('fpsCounter').textContent = `FPS: ${frameCount}`;
+    frameCount = 0;
+    lastTime = now;
+  }
+}
+
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.textContent = msg;
+  container.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+function setupUpload() {
+  uploadZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length) uploadFile(e.target.files[0]);
+  });
+  uploadZone.addEventListener('dragover', (e) => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+  uploadZone.addEventListener('drop', (e) => {
+    e.preventDefault(); uploadZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) uploadFile(e.dataTransfer.files[0]);
+  });
+}
+
+async function uploadFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (ext !== 'pcd' && ext !== 'ply') {
+    showToast('Only PCD and PLY files supported', 'error');
+    return;
+  }
+
+  if (pointCloud) {
+    scene.remove(pointCloud);
+    pointCloud.geometry.dispose();
+    pointCloud.material.dispose();
+    pointCloud = null;
+  }
+  allPointsData = null;
+  visibleIndices = null;
+  loadedPointsCount = 0;
+  hasPointCloud = false;
+
+  if (ws) {
+    ws.close();
+    ws = null;
+  }
+
+  if (annotationGroup) {
+    while (annotationGroup.children.length > 0) {
+      const obj = annotationGroup.children[0];
+      annotationGroup.remove(obj);
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
+    }
+  }
+  annotations = [];
+  annTool = null;
+  myClientID = null;
+
+  progressBar.classList.add('active');
+  progressFill.style.width = '0%';
+  progressText.textContent = 'Uploading...';
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    currentFile = data.file;
+    showToast('File uploaded, streaming...', 'info');
+    streamPointCloud(data.file, data.filepath);
+  } catch (err) {
+    showToast('Upload failed: ' + err.message, 'error');
+    progressBar.classList.remove('active');
+  }
+}
+
+function decodeBase64Float32(b64) {
+  const binStr = atob(b64);
+  const len = binStr.length;
+  if (!b64ToBinBuf || b64ToBinBuf.byteLength < len) {
+    b64ToBinBuf = new ArrayBuffer(Math.ceil(len * 1.2));
+    b64ToBinView = new Uint8Array(b64ToBinBuf);
+  }
+  const bytes = b64ToBinView.subarray(0, len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return new Float32Array(b64ToBinBuf, 0, len / 4);
+}
+
+function colorForValue(t) {
+  const cmap = COLORMAPS[currentColormap];
+  t = Math.max(0, Math.min(1, t));
+  const stops = cmap.stops;
+  const cols = cmap.colors;
+  let i = 0;
+  for (; i < stops.length - 1; i++) {
+    if (t <= stops[i + 1]) break;
+  }
+  const f = (t - stops[i]) / (stops[i + 1] - stops[i] || 1);
+  const c0 = new THREE.Color(cols[i]);
+  const c1 = new THREE.Color(cols[i + 1]);
+  return [
+    c0.r + (c1.r - c0.r) * f,
+    c0.g + (c1.g - c0.g) * f,
+    c0.b + (c1.b - c0.b) * f
+  ];
+}
+
+function initPointCloud(total, fmt, zmin, zmax, imin, imax) {
+  totalPointsCount = total;
+  zMin = zmin;
+  zMax = zmax;
+  iMin = imin;
+  iMax = imax;
+  pointCloudCenter.set(0, 0, (zmin + zmax) / 2);
+
+  allPointsData = new Float32Array(total * 4);
+
+  const positions = new Float32Array(total * 3);
+  const colors = new Float32Array(total * 3);
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const pointSize = parseFloat(document.getElementById('pointSize').value) || 2;
+  const material = new THREE.PointsMaterial({
+    size: pointSize,
+    vertexColors: true,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.9
+  });
+
+  pointCloud = new THREE.Points(geometry, material);
+  scene.add(pointCloud);
+
+  document.getElementById('statFormat').textContent = fmt.toUpperCase();
+  document.getElementById('statPoints').textContent = total.toLocaleString();
+  document.getElementById('emptyState').style.display = 'none';
+  showPanelsAfterLoad();
+  hasPointCloud = true;
+  connectWS();
+  loadThumbnails();
+}
+
+function applyChunk(msg) {
+  const start = msg.start;
+  const end = msg.end;
+  const count = msg.count || (end - start);
+
+  const chunkFloats = decodeBase64Float32(msg.data);
+
+  const posAttr = pointCloud.geometry.getAttribute('position');
+  const colorAttr = pointCloud.geometry.getAttribute('color');
+  const positions = posAttr.array;
+  const colors = colorAttr.array;
+
+  const colorMode = document.getElementById('colorMode').value;
+  const zRange = zMax - zMin;
+  const iRange = iMax - iMin;
+
+  for (let i = 0; i < count; i++) {
+    const src = i * 4;
+    const x = chunkFloats[src];
+    const y = chunkFloats[src + 1];
+    const z = chunkFloats[src + 2];
+    const intensity = chunkFloats[src + 3];
+
+    const dst4 = (start + i) * 4;
+    allPointsData[dst4] = x;
+    allPointsData[dst4 + 1] = y;
+    allPointsData[dst4 + 2] = z;
+    allPointsData[dst4 + 3] = intensity;
+
+    const dst3 = (start + i) * 3;
+    positions[dst3] = x;
+    positions[dst3 + 1] = y;
+    positions[dst3 + 2] = z;
+
+    if (colorMode === 'none') {
+      colors[dst3] = 0.85;
+      colors[dst3 + 1] = 0.9;
+      colors[dst3 + 2] = 0.95;
+    } else {
+      let t = 0;
+      if (colorMode === 'elevation') {
+        t = zRange > 0 ? (z - zMin) / zRange : 0.5;
+      } else if (colorMode === 'intensity') {
+        t = iRange > 0 ? (intensity - iMin) / iRange : 0.5;
+      }
+      const c = colorForValue(t);
+      colors[dst3] = c[0];
+      colors[dst3 + 1] = c[1];
+      colors[dst3 + 2] = c[2];
+    }
+  }
+
+  posAttr.updateRange.offset = start * 3;
+  posAttr.updateRange.count = count * 3;
+  posAttr.needsUpdate = true;
+
+  colorAttr.updateRange.offset = start * 3;
+  colorAttr.updateRange.count = count * 3;
+  colorAttr.needsUpdate = true;
+
+  loadedPointsCount += count;
+
+  document.getElementById('statShown').textContent = loadedPointsCount.toLocaleString();
+  document.getElementById('renderInfo').textContent = `${loadedPointsCount.toLocaleString()} / ${totalPointsCount.toLocaleString()} pts`;
+}
+
+function finalizePointCloud() {
+  const geometry = pointCloud.geometry;
+  geometry.computeBoundingSphere();
+  const sphere = geometry.boundingSphere;
+  const center = sphere.center;
+  const radius = Math.max(sphere.radius, 0.1);
+
+  controls.target.copy(center);
+  camera.position.set(
+    center.x + radius * 1.5,
+    center.y + radius * 1.5,
+    center.z + radius * 1.5
+  );
+  camera.near = radius * 0.001;
+  camera.far = radius * 100;
+  camera.updateProjectionMatrix();
+  controls.update();
+
+  visibleIndices = null;
+
+  setTimeout(() => {
+    progressBar.classList.remove('active');
+  }, 1000);
+
+  showToast(`Loaded ${totalPointsCount.toLocaleString()} points!`, 'success');
+}
+
+function streamPointCloud(filename, filepath) {
+  progressFill.style.width = '10%';
+  progressText.textContent = 'Streaming points...';
+
+  const evtSource = new EventSource(`/api/stream?file=${encodeURIComponent(filepath)}&chunk=50000`);
+
+  evtSource.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+
+    if (msg.type === 'meta') {
+      initPointCloud(msg.total, msg.format, msg.zmin, msg.zmax, msg.imin, msg.imax);
+      showToast(`Total: ${msg.total.toLocaleString()} pts — streaming now`, 'info');
+    }
+
+    if (msg.type === 'chunk') {
+      applyChunk(msg);
+      const pct = totalPointsCount > 0
+        ? Math.min(95, 10 + (loadedPointsCount / totalPointsCount) * 85)
+        : 50;
+      progressFill.style.width = pct + '%';
+      progressText.textContent = `Streaming: ${loadedPointsCount.toLocaleString()} / ${totalPointsCount.toLocaleString()}`;
+    }
+
+    if (msg.type === 'done') {
+      evtSource.close();
+      progressFill.style.width = '100%';
+      progressText.textContent = `Complete: ${loadedPointsCount.toLocaleString()} points`;
+      finalizePointCloud();
+    }
+  };
+
+  evtSource.onerror = () => {
+    evtSource.close();
+    showToast('Stream error', 'error');
+    progressBar.classList.remove('active');
+  };
+}
+
+function setupColorPresets() {
+  const container = document.getElementById('colorPresets');
+  Object.entries(COLORMAPS).forEach(([key, cmap]) => {
+    const div = document.createElement('div');
+    div.className = 'color-preset' + (key === currentColormap ? ' active' : '');
+    div.title = cmap.name;
+    div.dataset.cmap = key;
+
+    const gradStops = cmap.stops.map((s, i) => `${cmap.colors[i]} ${s * 100}%`).join(', ');
+    div.style.background = `linear-gradient(90deg, ${gradStops})`;
+
+    div.addEventListener('click', () => {
+      currentColormap = key;
+      container.querySelectorAll('.color-preset').forEach(d => d.classList.remove('active'));
+      div.classList.add('active');
+      rebuildColors();
+    });
+    container.appendChild(div);
+  });
+
+  document.getElementById('colorMode').addEventListener('change', rebuildColors);
+  document.getElementById('pointSize').addEventListener('input', () => {
+    if (pointCloud) {
+      pointCloud.material.size = parseFloat(document.getElementById('pointSize').value) || 2;
+    }
+  });
+}
+
+function rebuildColors() {
+  if (!allPointsData || !pointCloud) return;
+
+  const count = visibleIndices ? visibleIndices.length : totalPointsCount;
+  const colorMode = document.getElementById('colorMode').value;
+  const cmap = COLORMAPS[currentColormap];
+
+  const colors = pointCloud.geometry.getAttribute('color');
+  const zRange = zMax - zMin;
+  const iRange = iMax - iMin;
+
+  if (!visibleIndices) {
+    for (let k = 0; k < count; k++) {
+      const i = k * 4;
+      let t = 0;
+      if (colorMode === 'elevation') {
+        t = zRange > 0 ? (allPointsData[i + 2] - zMin) / zRange : 0.5;
+      } else if (colorMode === 'intensity') {
+        t = iRange > 0 ? (allPointsData[i + 3] - iMin) / iRange : 0.5;
+      }
+
+      if (colorMode === 'none') {
+        colors.setXYZ(k, 0.85, 0.9, 0.95);
+      } else {
+        const c = colorForValue(t);
+        colors.setXYZ(k, c[0], c[1], c[2]);
+      }
+    }
+  } else {
+    for (let k = 0; k < count; k++) {
+      const idx = visibleIndices[k] * 4;
+      let t = 0;
+      if (colorMode === 'elevation') {
+        t = zRange > 0 ? (allPointsData[idx + 2] - zMin) / zRange : 0.5;
+      } else if (colorMode === 'intensity') {
+        t = iRange > 0 ? (allPointsData[idx + 3] - iMin) / iRange : 0.5;
+      }
+
+      if (colorMode === 'none') {
+        colors.setXYZ(k, 0.85, 0.9, 0.95);
+      } else {
+        const c = colorForValue(t);
+        colors.setXYZ(k, c[0], c[1], c[2]);
+      }
+    }
+  }
+
+  colors.needsUpdate = true;
+}
+
+function getFilteredData() {
+  if (!visibleIndices) return allPointsData;
+  const out = new Float32Array(visibleIndices.length * 4);
+  for (let k = 0; k < visibleIndices.length; k++) {
+    const src = visibleIndices[k] * 4;
+    const dst = k * 4;
+    out[dst] = allPointsData[src];
+    out[dst + 1] = allPointsData[src + 1];
+    out[dst + 2] = allPointsData[src + 2];
+    out[dst + 3] = allPointsData[src + 3];
+  }
+  return out;
+}
+
+function rebuildPointCloudFromVisible() {
+  const count = visibleIndices ? visibleIndices.length : totalPointsCount;
+  const data = allPointsData;
+
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+
+  const colorMode = document.getElementById('colorMode').value;
+  const zRange = zMax - zMin;
+  const iRange = iMax - iMin;
+
+  for (let k = 0; k < count; k++) {
+    const src = visibleIndices ? visibleIndices[k] * 4 : k * 4;
+    const dst3 = k * 3;
+
+    positions[dst3] = data[src];
+    positions[dst3 + 1] = data[src + 1];
+    positions[dst3 + 2] = data[src + 2];
+
+    if (colorMode === 'none') {
+      colors[dst3] = 0.85;
+      colors[dst3 + 1] = 0.9;
+      colors[dst3 + 2] = 0.95;
+    } else {
+      let t = 0;
+      if (colorMode === 'elevation') {
+        t = zRange > 0 ? (data[src + 2] - zMin) / zRange : 0.5;
+      } else if (colorMode === 'intensity') {
+        t = iRange > 0 ? (data[src + 3] - iMin) / iRange : 0.5;
+      }
+      const c = colorForValue(t);
+      colors[dst3] = c[0];
+      colors[dst3 + 1] = c[1];
+      colors[dst3 + 2] = c[2];
+    }
+  }
+
+  if (pointCloud) {
+    scene.remove(pointCloud);
+    pointCloud.geometry.dispose();
+    pointCloud.material.dispose();
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const pointSize = parseFloat(document.getElementById('pointSize').value) || 2;
+  const material = new THREE.PointsMaterial({
+    size: pointSize,
+    vertexColors: true,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.9
+  });
+
+  pointCloud = new THREE.Points(geometry, material);
+  scene.add(pointCloud);
+
+  document.getElementById('statShown').textContent = count.toLocaleString();
+  document.getElementById('renderInfo').textContent = `${count.toLocaleString()} pts`;
+}
+
+function setupClipping() {
+  document.getElementById('btnClipCircle').addEventListener('click', () => startClipping('circle'));
+  document.getElementById('btnClipRect').addEventListener('click', () => startClipping('rect'));
+  document.getElementById('btnClipReset').addEventListener('click', resetClipping);
+}
+
+function startClipping(mode) {
+  clippingMode = mode;
+  annTool = null;
+  document.querySelectorAll('#annotPanel .btn').forEach(b => b.classList.remove('active'));
+  if (controls) controls.enabled = true;
+  canvas.style.cursor = 'grab';
+
+  const overlay = document.getElementById('clippingOverlay');
+  overlay.classList.add('active');
+
+  document.getElementById('btnClipCircle').classList.toggle('active', mode === 'circle');
+  document.getElementById('btnClipRect').classList.toggle('active', mode === 'rect');
+
+  overlay.addEventListener('mousedown', onClipStart);
+  overlay.addEventListener('mousemove', onClipMove);
+  overlay.addEventListener('mouseup', onClipEnd);
+
+  showToast(`Draw ${mode} on viewport, then release to clip`, 'info');
+}
+
+function onClipStart(e) {
+  if (!clippingMode) return;
+  isDrawing = true;
+  drawStart = { x: e.clientX, y: e.clientY };
+
+  if (currentClipShape) {
+    viewport.removeChild(currentClipShape);
+  }
+
+  const el = document.createElement('div');
+  el.style.position = 'absolute';
+  el.style.border = '2px dashed #38bdf8';
+  el.style.pointerEvents = 'none';
+  el.style.zIndex = '10';
+
+  if (clippingMode === 'circle') {
+    el.style.borderRadius = '50%';
+  }
+
+  el.style.left = e.clientX - viewport.getBoundingClientRect().left + 'px';
+  el.style.top = e.clientY - viewport.getBoundingClientRect().top + 'px';
+  el.style.width = '0px';
+  el.style.height = '0px';
+
+  viewport.appendChild(el);
+  currentClipShape = el;
+}
+
+function onClipMove(e) {
+  if (!isDrawing || !currentClipShape) return;
+
+  const rect = viewport.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  const sx = drawStart.x - rect.left;
+  const sy = drawStart.y - rect.top;
+
+  if (clippingMode === 'rect') {
+    const left = Math.min(sx, cx);
+    const top = Math.min(sy, cy);
+    const w = Math.abs(cx - sx);
+    const h = Math.abs(cy - sy);
+    currentClipShape.style.left = left + 'px';
+    currentClipShape.style.top = top + 'px';
+    currentClipShape.style.width = w + 'px';
+    currentClipShape.style.height = h + 'px';
+  } else {
+    const dx = cx - sx;
+    const dy = cy - sy;
+    const r = Math.sqrt(dx * dx + dy * dy);
+    currentClipShape.style.left = (sx - r) + 'px';
+    currentClipShape.style.top = (sy - r) + 'px';
+    currentClipShape.style.width = (r * 2) + 'px';
+    currentClipShape.style.height = (r * 2) + 'px';
+  }
+}
+
+function onClipEnd(e) {
+  if (!isDrawing) return;
+  isDrawing = false;
+
+  const overlay = document.getElementById('clippingOverlay');
+  overlay.classList.remove('active');
+  overlay.removeEventListener('mousedown', onClipStart);
+  overlay.removeEventListener('mousemove', onClipMove);
+  overlay.removeEventListener('mouseup', onClipEnd);
+
+  document.getElementById('btnClipCircle').classList.remove('active');
+  document.getElementById('btnClipRect').classList.remove('active');
+
+  if (currentClipShape) {
+    viewport.removeChild(currentClipShape);
+    applyClip(e);
+    currentClipShape = null;
+  }
+
+  clippingMode = null;
+}
+
+function applyClip(e) {
+  if (!allPointsData || !pointCloud) return;
+
+  const rect = viewport.getBoundingClientRect();
+  const sx = drawStart.x - rect.left;
+  const sy = drawStart.y - rect.top;
+  const ex = e.clientX - rect.left;
+  const ey = e.clientY - rect.top;
+
+  const clipAction = document.getElementById('clipAction').value;
+  const totalPts = totalPointsCount;
+  const currentVisible = visibleIndices;
+  const currentCount = currentVisible ? currentVisible.length : totalPts;
+
+  const newVisible = new Uint32Array(currentCount);
+  let writeHead = 0;
+
+  let minX = 0, maxX = 0, minY = 0, maxY = 0, cx = 0, cy = 0, r = 0;
+  if (clippingMode === 'rect') {
+    minX = Math.min(sx, ex); maxX = Math.max(sx, ex);
+    minY = Math.min(sy, ey); maxY = Math.max(sy, ey);
+  } else {
+    cx = (sx + ex) / 2; cy = (sy + ey) / 2;
+    r = Math.sqrt((ex - sx) ** 2 + (ey - sy) ** 2) / 2;
+  }
+
+  const projMatrix = camera.projectionMatrix.clone();
+  const viewMatrix = camera.matrixWorldInverse.clone();
+  const combined = new THREE.Matrix4().multiplyMatrices(projMatrix, viewMatrix);
+  const v = new THREE.Vector4();
+
+  for (let k = 0; k < currentCount; k++) {
+    const idx = currentVisible ? currentVisible[k] : k;
+    const src = idx * 4;
+
+    v.set(allPointsData[src], allPointsData[src + 1], allPointsData[src + 2], 1);
+    v.applyMatrix4(combined);
+
+    const ndcX = v.x / v.w;
+    const ndcY = v.y / v.w;
+    const sx2 = (ndcX + 1) / 2 * rect.width;
+    const sy2 = (-ndcY + 1) / 2 * rect.height;
+
+    let inside = false;
+    if (clippingMode === 'rect') {
+      inside = sx2 >= minX && sx2 <= maxX && sy2 >= minY && sy2 <= maxY;
+    } else {
+      const dx = sx2 - cx;
+      const dy = sy2 - cy;
+      inside = dx * dx + dy * dy <= r * r;
+    }
+
+    const keep = (clipAction === 'remove') ? !inside : inside;
+    if (keep) {
+      newVisible[writeHead++] = idx;
+    }
+  }
+
+  const finalCount = writeHead;
+  if (finalCount === currentCount) {
+    visibleIndices = null;
+  } else {
+    visibleIndices = new Uint32Array(newVisible.buffer, 0, finalCount);
+  }
+
+  rebuildPointCloudFromVisible();
+
+  const clipped = totalPts - finalCount;
+  document.getElementById('statClipped').textContent = clipped.toLocaleString();
+  document.getElementById('statShown').textContent = finalCount.toLocaleString();
+
+  showToast(`Clipped ${clipped.toLocaleString()} points (${finalCount.toLocaleString()} remaining)`, 'success');
+}
+
+function resetClipping() {
+  visibleIndices = null;
+  if (allPointsData) {
+    rebuildPointCloudFromVisible();
+  }
+  document.getElementById('statClipped').textContent = '0';
+  showToast('Clipping reset', 'info');
+}
+
+function setupExport() {
+  document.getElementById('btnDownload').addEventListener('click', downloadPointCloud);
+}
+
+async function downloadPointCloud() {
+  if (!allPointsData) return;
+
+  const data = visibleIndices ? getFilteredData() : allPointsData;
+  const format = document.getElementById('exportFormat').value;
+  const pointCount = data.length / 4;
+
+  showToast('Generating file...', 'info');
+
+  try {
+    const lines = [];
+    const filename = `export.${format}`;
+    const BATCH = 50000;
+
+    if (format === 'ply') {
+      lines.push('ply\nformat ascii 1.0\n');
+      lines.push(`element vertex ${pointCount}\n`);
+      lines.push('property float x\nproperty float y\nproperty float z\nproperty float intensity\n');
+      lines.push('end_header\n');
+      for (let i = 0; i < pointCount; i += BATCH) {
+        const end = Math.min(i + BATCH, pointCount);
+        const batch = [];
+        for (let j = i; j < end; j++) {
+          batch.push(`${data[j*4]} ${data[j*4+1]} ${data[j*4+2]} ${data[j*4+3]}\n`);
+        }
+        lines.push(batch.join(''));
+      }
+    } else {
+      lines.push('# .PCD v0.7 - Point Cloud Data file format\n');
+      lines.push('VERSION 0.7\nFIELDS x y z intensity\nSIZE 4 4 4 4\nTYPE F F F F\nCOUNT 1 1 1 1\n');
+      lines.push(`WIDTH ${pointCount}\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\n`);
+      lines.push(`POINTS ${pointCount}\nDATA ascii\n`);
+      for (let i = 0; i < pointCount; i += BATCH) {
+        const end = Math.min(i + BATCH, pointCount);
+        const batch = [];
+        for (let j = i; j < end; j++) {
+          batch.push(`${data[j*4]} ${data[j*4+1]} ${data[j*4+2]} ${data[j*4+3]}\n`);
+        }
+        lines.push(batch.join(''));
+      }
+    }
+
+    const blob = new Blob(lines, { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    showToast(`Downloaded ${pointCount.toLocaleString()} points as ${format.toUpperCase()}`, 'success');
+  } catch (err) {
+    showToast('Download failed: ' + err.message, 'error');
+  }
+}
+
+function setupCollaboration() {
+  document.getElementById('username').addEventListener('change', () => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      showToast('Reconnecting with new name...', 'info');
+      ws.close();
+    }
+  });
+}
+
+function setupMeasurement() {
+  document.getElementById('btnCalcVolume').addEventListener('click', calculateVolume);
+}
+
+function setupThumbnails() {
+  document.getElementById('btnSnapshot').addEventListener('click', captureSnapshot);
+}
+
+function showPanelsAfterLoad() {
+  document.getElementById('statsPanel').style.display = 'block';
+  document.getElementById('colorPanel').style.display = 'block';
+  document.getElementById('clipPanel').style.display = 'block';
+  document.getElementById('collabPanel').style.display = 'block';
+  document.getElementById('annotPanel').style.display = 'block';
+  document.getElementById('measurePanel').style.display = 'block';
+  document.getElementById('thumbPanel').style.display = 'block';
+  document.getElementById('exportPanel').style.display = 'block';
+  document.getElementById('uploadPanel').style.display = 'none';
+}
+// ===== Annotation System =====
+let annotationGroup = null;
+let annotations = [];
+let annTool = null; // 'circle' | 'rect' | 'label'
+let annColor = '#22c55e';
+let annStartPoint = null;
+let annPreviewMesh = null;
+let myClientID = null;
+
+function initAnnotations() {
+  annotationGroup = new THREE.Group();
+  scene.add(annotationGroup);
+
+  document.getElementById('btnAnnCircle').onclick = () => setAnnTool('circle');
+  document.getElementById('btnAnnRect').onclick = () => setAnnTool('rect');
+  document.getElementById('btnAnnLabel').onclick = () => setAnnTool('label');
+  document.getElementById('btnAnnClear').onclick = clearMyAnnotations;
+
+  document.querySelectorAll('#annColors .color-preset').forEach(el => {
+    el.onclick = () => {
+      document.querySelectorAll('#annColors .color-preset').forEach(e => e.classList.remove('active'));
+      el.classList.add('active');
+      annColor = el.dataset.color;
+    };
+  });
+
+  canvas.addEventListener('mousedown', onCanvasMouseDown_ann);
+  canvas.addEventListener('mousemove', onCanvasMouseMove_ann);
+  canvas.addEventListener('mouseup', onCanvasMouseUp_ann);
+  canvas.addEventListener('mouseleave', onCanvasMouseUp_ann);
+}
+
+function setAnnTool(tool) {
+  if (annTool === tool) {
+    annTool = null;
+  } else {
+    annTool = tool;
+    clippingMode = null;
+    document.querySelectorAll('#clipPanel .btn').forEach(b => b.classList.remove('active'));
+    const overlay = document.getElementById('clippingOverlay');
+    if (overlay) overlay.classList.remove('active');
+  }
+  document.querySelectorAll('#annotPanel .btn').forEach(b => b.classList.remove('active'));
+  if (annTool) {
+    document.getElementById('btnAnn' + annTool.charAt(0).toUpperCase() + annTool.slice(1)).classList.add('active');
+    canvas.style.cursor = 'crosshair';
+    controls.enabled = false;
+  } else {
+    canvas.style.cursor = 'grab';
+    controls.enabled = true;
+  }
+}
+
+function getPointAtDepth(normalizedX, normalizedY, targetZ) {
+  if (targetZ === undefined) {
+    targetZ = pointCloudCenter.z || 0;
+  }
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2(normalizedX, normalizedY);
+  raycaster.setFromCamera(mouse, camera);
+  const origin = raycaster.ray.origin.clone();
+  const dir = raycaster.ray.direction.clone();
+  if (Math.abs(dir.z) < 1e-6) return origin;
+  const t = (targetZ - origin.z) / dir.z;
+  return origin.add(dir.multiplyScalar(t));
+}
+
+function ndcRadiusToWorld(radiusNdc, targetZ) {
+  const p1 = getPointAtDepth(0, 0, targetZ);
+  const p2 = getPointAtDepth(radiusNdc, 0, targetZ);
+  return p1.distanceTo(p2);
+}
+
+function onCanvasMouseDown_ann(e) {
+  if (!annTool || !hasPointCloud) return;
+  const rect = canvas.getBoundingClientRect();
+  const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  const ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  annStartPoint = { x: nx, y: ny, clientX: e.clientX, clientY: e.clientY };
+
+  if (annTool === 'circle') {
+    const mat = new THREE.LineBasicMaterial({ color: annColor, linewidth: 2 });
+    const geo = new THREE.BufferGeometry();
+    annPreviewMesh = new THREE.LineLoop(geo, mat);
+    annotationGroup.add(annPreviewMesh);
+  } else if (annTool === 'rect') {
+    const mat = new THREE.LineBasicMaterial({ color: annColor, linewidth: 2 });
+    const geo = new THREE.BufferGeometry();
+    annPreviewMesh = new THREE.LineSegments(geo, mat);
+    annotationGroup.add(annPreviewMesh);
+  } else if (annTool === 'label') {
+    const pt = getPointAtDepth(nx, ny);
+    const text = prompt('Enter label text:');
+    if (text) {
+      addAnnotation({
+        type: 'label',
+        position: { x: pt.x, y: pt.y, z: pt.z },
+        text: text,
+        color: annColor,
+        owner: myClientID || 'local'
+      }, true);
+    }
+    annStartPoint = null;
+  }
+}
+
+function onCanvasMouseMove_ann(e) {
+  if (!annTool || !annStartPoint) return;
+  const rect = canvas.getBoundingClientRect();
+  const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  const ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+  if (annTool === 'circle') {
+    const cx = annStartPoint.x;
+    const cy = annStartPoint.y;
+    const r = Math.sqrt((nx - cx) ** 2 + (ny - cy) ** 2);
+    const pts = [];
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      const vx = cx + Math.cos(a) * r;
+      const vy = cy + Math.sin(a) * r;
+      const p = getPointAtDepth(vx, vy);
+      pts.push(p);
+    }
+    const positions = new Float32Array(64 * 3);
+    for (let i = 0; i < 64; i++) {
+      positions[i * 3] = pts[i].x;
+      positions[i * 3 + 1] = pts[i].y;
+      positions[i * 3 + 2] = pts[i].z;
+    }
+    annPreviewMesh.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  } else if (annTool === 'rect') {
+    const corners = [
+      { x: annStartPoint.x, y: annStartPoint.y },
+      { x: nx, y: annStartPoint.y },
+      { x: nx, y: ny },
+      { x: annStartPoint.x, y: ny }
+    ];
+    const pts = corners.map(c => getPointAtDepth(c.x, c.y));
+    const positions = new Float32Array(8 * 3);
+    const idx = [0, 1, 1, 2, 2, 3, 3, 0];
+    for (let i = 0; i < 8; i++) {
+      positions[i * 3] = pts[idx[i]].x;
+      positions[i * 3 + 1] = pts[idx[i]].y;
+      positions[i * 3 + 2] = pts[idx[i]].z;
+    }
+    annPreviewMesh.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  }
+}
+
+function onCanvasMouseUp_ann(e) {
+  if (!annTool || !annStartPoint) return;
+  const rect = canvas.getBoundingClientRect();
+  const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  const ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+  if (annPreviewMesh) {
+    annotationGroup.remove(annPreviewMesh);
+    annPreviewMesh.geometry.dispose();
+    annPreviewMesh.material.dispose();
+    annPreviewMesh = null;
+  }
+
+  if (annTool === 'circle') {
+    const cx = annStartPoint.x;
+    const cy = annStartPoint.y;
+    const rNdc = Math.sqrt((nx - cx) ** 2 + (ny - cy) ** 2);
+    if (rNdc > 0.005) {
+      const center = getPointAtDepth(cx, cy);
+      const rWorld = ndcRadiusToWorld(rNdc, center.z);
+      addAnnotation({
+        type: 'circle',
+        center: { x: center.x, y: center.y, z: center.z },
+        radius: rWorld,
+        color: annColor,
+        owner: myClientID || 'local'
+      }, true);
+    }
+  } else if (annTool === 'rect') {
+    const minX = Math.min(annStartPoint.x, nx);
+    const maxX = Math.max(annStartPoint.x, nx);
+    const minY = Math.min(annStartPoint.y, ny);
+    const maxY = Math.max(annStartPoint.y, ny);
+    if (maxX - minX > 0.01 && maxY - minY > 0.01) {
+      const pMin = getPointAtDepth(minX, minY);
+      const pMax = getPointAtDepth(maxX, maxY);
+      addAnnotation({
+        type: 'rect',
+        min: { x: pMin.x, y: pMin.y, z: pMin.z },
+        max: { x: pMax.x, y: pMax.y, z: pMax.z },
+        color: annColor,
+        owner: myClientID || 'local'
+      }, true);
+    }
+  }
+
+  annStartPoint = null;
+}
+
+function addAnnotation(ann, broadcast) {
+  ann.id = ann.id || 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  annotations.push(ann);
+  renderAnnotation(ann);
+  if (broadcast && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'annotation.add', data: ann }));
+  }
+}
+
+function renderAnnotation(ann) {
+  if (ann.type === 'circle') {
+    const cx = ann.center.x;
+    const cy = ann.center.y;
+    const cz = ann.center.z;
+    const r = ann.radius;
+    const pts = [];
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2;
+      pts.push(new THREE.Vector3(cx + Math.cos(a) * r, cy + Math.sin(a) * r, cz));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({ color: ann.color, linewidth: 2 });
+    const line = new THREE.LineLoop(geo, mat);
+    line.userData.annId = ann.id;
+    annotationGroup.add(line);
+  } else if (ann.type === 'rect') {
+    const minX = ann.min.x;
+    const minY = ann.min.y;
+    const maxX = ann.max.x;
+    const maxY = ann.max.y;
+    const z = ann.min.z || 0;
+    const corners = [
+      new THREE.Vector3(minX, minY, z),
+      new THREE.Vector3(maxX, minY, z),
+      new THREE.Vector3(maxX, maxY, z),
+      new THREE.Vector3(minX, maxY, z)
+    ];
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      corners[0], corners[1], corners[1], corners[2],
+      corners[2], corners[3], corners[3], corners[0]
+    ]);
+    const mat = new THREE.LineBasicMaterial({ color: ann.color, linewidth: 2 });
+    const line = new THREE.LineSegments(geo, mat);
+    line.userData.annId = ann.id;
+    annotationGroup.add(line);
+  } else if (ann.type === 'label') {
+    const canvas2d = document.createElement('canvas');
+    canvas2d.width = 256;
+    canvas2d.height = 64;
+    const ctx = canvas2d.getContext('2d');
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.strokeStyle = ann.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, 254, 62);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 20px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ann.text.substring(0, 18), 128, 32);
+    const tex = new THREE.CanvasTexture(canvas2d);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(ann.position.x, ann.position.y, ann.position.z);
+    sprite.scale.set(2, 0.5, 1);
+    sprite.userData.annId = ann.id;
+    annotationGroup.add(sprite);
+  }
+}
+
+function removeAnnotation(id, broadcast) {
+  annotations = annotations.filter(a => a.id !== id);
+  const toRemove = [];
+  annotationGroup.traverse(obj => {
+    if (obj.userData && obj.userData.annId === id) {
+      toRemove.push(obj);
+    }
+  });
+  toRemove.forEach(obj => {
+    annotationGroup.remove(obj);
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (obj.material.map) obj.material.map.dispose();
+      obj.material.dispose();
+    }
+  });
+  if (broadcast && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'annotation.remove', data: { id } }));
+  }
+}
+
+function clearMyAnnotations() {
+  const mine = annotations.filter(a => a.owner === myClientID || a.owner === 'local' || a.authorId === myClientID);
+  mine.forEach(a => {
+    const id = a.id;
+    const toRemove = [];
+    annotationGroup.traverse(obj => {
+      if (obj.userData && obj.userData.annId === id) {
+        toRemove.push(obj);
+      }
+    });
+    toRemove.forEach(obj => {
+      annotationGroup.remove(obj);
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
+    });
+  });
+  annotations = annotations.filter(a => a.owner !== myClientID && a.owner !== 'local' && a.authorId !== myClientID);
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'annotation.clear', data: {} }));
+  }
+}
+
+// ===== WebSocket Collaboration =====
+let ws = null;
+let onlineUsers = [];
+
+function connectWS() {
+  if (!currentFile) return;
+  const username = document.getElementById('username').value || 'Guest';
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const url = `${proto}//${location.host}/api/ws?file=${encodeURIComponent(currentFile)}&user=${encodeURIComponent(username)}`;
+
+  try {
+    ws = new WebSocket(url);
+  } catch (e) {
+    updateConnStatus(false);
+    return;
+  }
+
+  ws.onopen = () => {
+    updateConnStatus(true);
+    console.log('ws connected');
+  };
+
+  ws.onmessage = (e) => {
+    let msg;
+    try {
+      msg = JSON.parse(e.data);
+    } catch (err) {
+      return;
+    }
+    handleWSMessage(msg);
+  };
+
+  ws.onclose = () => {
+    updateConnStatus(false);
+    console.log('ws disconnected');
+    setTimeout(() => {
+      if (currentFile) connectWS();
+    }, 3000);
+  };
+
+  ws.onerror = () => {
+    updateConnStatus(false);
+  };
+}
+
+function updateConnStatus(connected) {
+  const el = document.getElementById('connStatus');
+  if (connected) {
+    el.innerHTML = '<span style="color:#22c55e">● Connected</span>';
+  } else {
+    el.innerHTML = '<span style="color:#ef4444">● Disconnected</span>';
+  }
+}
+
+function handleWSMessage(msg) {
+  switch (msg.type) {
+    case 'init':
+      const initData = msg.data || {};
+      myClientID = initData.yourId || initData.clientId;
+      onlineUsers = initData.users || [];
+      updateUserList();
+      if (initData.annotations) {
+        initData.annotations.forEach(a => addAnnotation(a, false));
+      }
+      break;
+    case 'users':
+      onlineUsers = msg.data || [];
+      updateUserList();
+      break;
+    case 'annotation.add':
+      const ann = msg.data;
+      if (ann && ann.owner !== myClientID && ann.authorId !== myClientID) {
+        addAnnotation(ann, false);
+      }
+      break;
+    case 'annotation.remove':
+      const rmData = msg.data || {};
+      removeAnnotation(rmData.id, false);
+      break;
+    case 'annotation.clear':
+      const clearData = msg.data || {};
+      const uid = clearData.userId;
+      if (uid) {
+        const other = annotations.filter(a => a.owner === uid || a.authorId === uid);
+        other.forEach(a => removeAnnotation(a.id, false));
+      }
+      break;
+    case 'cursor':
+      break;
+  }
+}
+
+function updateUserList() {
+  document.getElementById('userCount').textContent = onlineUsers.length;
+  const list = document.getElementById('userList');
+  list.innerHTML = onlineUsers.map(u =>
+    `<div style="padding:2px 0"><span style="color:#22c55e">●</span> ${u.username}${u.id === myClientID ? ' (you)' : ''}</div>`
+  ).join('');
+}
+
+// ===== Convex Hull & Volume/Surface Calculation =====
+function calcConvexHullVolume(points) {
+  if (points.length < 4) return { volume: 0, surface: 0, vertices: 0, faces: 0 };
+
+  const pts = points.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+
+  const tetra = pts.slice(0, 4);
+  let faces = [
+    [0, 1, 2],
+    [0, 2, 3],
+    [0, 3, 1],
+    [1, 3, 2]
+  ];
+
+  function faceNormal(a, b, c) {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const ac = new THREE.Vector3().subVectors(c, a);
+    return new THREE.Vector3().crossVectors(ab, ac).normalize();
+  }
+
+  function signedVolume(a, b, c, d) {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const ac = new THREE.Vector3().subVectors(c, a);
+    const ad = new THREE.Vector3().subVectors(d, a);
+    return ab.dot(new THREE.Vector3().crossVectors(ac, ad)) / 6;
+  }
+
+  function triArea(a, b, c) {
+    const ab = new THREE.Vector3().subVectors(b, a);
+    const ac = new THREE.Vector3().subVectors(c, a);
+    return ab.cross(ac).length() / 2;
+  }
+
+  const center = new THREE.Vector3();
+  tetra.forEach(p => center.add(p));
+  center.divideScalar(4);
+
+  faces = faces.map(f => {
+    const n = faceNormal(pts[f[0]], pts[f[1]], pts[f[2]]);
+    const mid = new THREE.Vector3().addVectors(pts[f[0]], pts[f[1]]).add(pts[f[2]]).divideScalar(3);
+    const toCenter = new THREE.Vector3().subVectors(center, mid);
+    if (n.dot(toCenter) > 0) {
+      n.negate();
+      return [f[0], f[2], f[1]];
+    }
+    return f;
+  });
+
+  for (let i = 4; i < pts.length; i++) {
+    const p = pts[i];
+    const visible = [];
+    const edgeCount = new Map();
+
+    for (let j = 0; j < faces.length; j++) {
+      const f = faces[j];
+      const n = faceNormal(pts[f[0]], pts[f[1]], pts[f[2]]);
+      const v = new THREE.Vector3().subVectors(p, pts[f[0]]);
+      if (n.dot(v) > 1e-6) {
+        visible.push(j);
+        const edges = [
+          [f[0], f[1]],
+          [f[1], f[2]],
+          [f[2], f[0]]
+        ];
+        edges.forEach(e => {
+          const key = e[0] < e[1] ? e[0] + ',' + e[1] : e[1] + ',' + e[0];
+          edgeCount.set(key, (edgeCount.get(key) || 0) + 1);
+        });
+      }
+    }
+
+    if (visible.length === 0) continue;
+
+    const boundary = [];
+    edgeCount.forEach((count, key) => {
+      if (count === 1) {
+        boundary.push(key.split(',').map(Number));
+      }
+    });
+
+    faces = faces.filter((_, idx) => !visible.includes(idx));
+    pts.push(p);
+    const pidx = pts.length - 1;
+    boundary.forEach(e => {
+      faces.push([pidx, e[0], e[1]]);
+    });
+  }
+
+  let volume = 0;
+  let surface = 0;
+  const com = new THREE.Vector3();
+  pts.forEach(p => com.add(p));
+  com.divideScalar(pts.length);
+
+  faces.forEach(f => {
+    const v = signedVolume(com, pts[f[0]], pts[f[1]], pts[f[2]]);
+    volume += Math.abs(v);
+    surface += triArea(pts[f[0]], pts[f[1]], pts[f[2]]);
+  });
+
+  const hullVerts = new Set();
+  faces.forEach(f => { f.forEach(i => hullVerts.add(i)); });
+
+  return {
+    volume: volume,
+    surface: surface,
+    vertices: hullVerts.size,
+    faces: faces.length
+  };
+}
+
+function calculateVolume() {
+  if (!hasPointCloud) {
+    showToast('Load a point cloud first', 'error');
+    return;
+  }
+
+  showToast('Calculating...', 'info');
+  document.getElementById('measureResults').style.display = 'none';
+
+  setTimeout(() => {
+    try {
+      const totalPoints = allPointsData.length / 4;
+      const maxSamples = 5000;
+      const step = Math.max(1, Math.floor(totalPoints / maxSamples));
+      const samples = [];
+
+      for (let i = 0; i < totalPoints; i += step) {
+        samples.push([
+          allPointsData[i * 4],
+          allPointsData[i * 4 + 1],
+          allPointsData[i * 4 + 2]
+        ]);
+      }
+
+      if (samples.length < 4) {
+        showToast('Not enough points', 'error');
+        return;
+      }
+
+      const result = calcConvexHullVolume(samples);
+
+      document.getElementById('statVolume').textContent = result.volume.toFixed(2);
+      document.getElementById('statSurface').textContent = result.surface.toFixed(2);
+      document.getElementById('statSamples').textContent = samples.length.toLocaleString();
+      document.getElementById('statHullVerts').textContent = result.vertices.toLocaleString();
+      document.getElementById('measureResults').style.display = 'grid';
+
+      showToast(`Volume: ${result.volume.toFixed(2)}, Surface: ${result.surface.toFixed(2)}`, 'success');
+    } catch (err) {
+      showToast('Calculation failed: ' + err.message, 'error');
+    }
+  }, 50);
+}
+
+// ===== Thumbnails =====
+function captureSnapshot() {
+  if (!hasPointCloud) {
+    showToast('Load a point cloud first', 'error');
+    return;
+  }
+
+  const note = document.getElementById('snapshotNote').value || '';
+  const dataUrl = renderer.domElement.toDataURL('image/png');
+
+  showToast('Uploading snapshot...', 'info');
+
+  const params = new URLSearchParams({
+    file: currentFile,
+    user: document.getElementById('username').value || 'User',
+    note: note
+  });
+
+  fetch('/api/thumbnail/upload?' + params.toString(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image: dataUrl })
+  })
+  .then(r => r.json())
+  .then(data => {
+    showToast('Snapshot saved!', 'success');
+    loadThumbnails();
+  })
+  .catch(err => {
+    showToast('Failed to save snapshot: ' + err.message, 'error');
+  });
+}
+
+function loadThumbnails() {
+  if (!currentFile) return;
+  fetch('/api/thumbnails?file=' + encodeURIComponent(currentFile))
+    .then(r => r.json())
+    .then(list => {
+      renderThumbnailList(list || []);
+    })
+    .catch(() => {});
+}
+
+function renderThumbnailList(list) {
+  const el = document.getElementById('thumbList');
+  if (list.length === 0) {
+    el.innerHTML = '<div style="grid-column:1/-1;color:#64748b;font-size:11px;text-align:center;padding:12px">No snapshots yet</div>';
+    return;
+  }
+  el.innerHTML = list.map(t => `
+    <div style="border:1px solid #334155;border-radius:4px;overflow:hidden;cursor:pointer"
+         onclick="showSnapshotDetail('${t.id}', '${t.URL}', '${t.note || ''}', '${t.username}', ${t.createdAt})">
+      <img src="${t.URL}" style="width:100%;display:block">
+      <div style="padding:4px;font-size:10px;color:#94a3b8">
+        ${t.username} · ${new Date(t.createdAt).toLocaleDateString()}
+      </div>
+    </div>
+  `).join('');
+}
+
+function showSnapshotDetail(id, url, note, user, createdAt) {
+  const date = new Date(createdAt).toLocaleString();
+  alert(`Snapshot by ${user}\n${date}\n${note ? 'Note: ' + note : ''}`);
+}
+
+init();
+</script>
+</body>
+</html>
